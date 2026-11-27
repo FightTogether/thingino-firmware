@@ -1,0 +1,10 @@
+{
+  "gpio": {
+    "ir850": 81,
+    "ircut": "79 80",
+    "wlan": {
+      "pin": 50,
+      "active_low": true
+    }
+  }
+}
