@@ -331,6 +331,7 @@ jobs:
             ${{ runner.os }}-ccache-${{ matrix.thingino-version }}-
 
       - name: Restore buildroot-dl-cache from image
+        continue-on-error: true
         run: |
           docker pull ghcr.io/themactep/thingino-dl:latest
           DL_CID=$(docker create ghcr.io/themactep/thingino-dl:latest)
