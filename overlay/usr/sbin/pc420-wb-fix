@@ -1,0 +1,31 @@
+#!/bin/sh
+# PC420 SC1245 color fix (v2: re-source conf every cycle so Mac adaptive loop
+# can update /etc/pc420-wb.conf live).
+CONF=/etc/pc420-wb.conf
+: "${WB_R:=72}"
+: "${WB_B:=117}"
+: "${WB_RECHECK:=300}"
+LOG=/run/thingino/pc420-wb.log
+mkdir -p /run/thingino
+
+apply() {
+    timeout 8 prudyntctl runtime "{\"image\":{\"core_wb_mode\":1,\"wb_rgain\":$WB_R,\"wb_bgain\":$WB_B}}" >/dev/null 2>&1
+    echo "$(date "+%F %T") applied WB r=$WB_R b=$WB_B" >> "$LOG"
+}
+
+i=0
+while [ "$i" -lt 24 ]; do
+    if pidof prudynt >/dev/null 2>&1 && \
+       timeout 6 prudyntctl snapshot -c 0 -q 70 >/dev/null 2>&1; then
+        break
+    fi
+    i=$((i+1))
+    sleep 5
+done
+. "$CONF"
+apply
+while true; do
+    sleep "$WB_RECHECK"
+    [ -f "$CONF" ] && . "$CONF"
+    apply
+done
