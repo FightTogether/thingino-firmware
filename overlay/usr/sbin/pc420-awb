@@ -1,0 +1,177 @@
+#!/bin/sh
+# pc420-awb - on-device adaptive white balance interface for PC420 (thingino).
+#
+# STABLE INTERFACE CONTRACT (used by wb-fix replacement, MQTT dispatcher,
+# manual SSH debugging - keep subcommands and JSON keys backward compatible):
+#
+#   pc420-awb stats   [file]   analyze file (default: grab fresh snapshot)
+#                              -> {"ok":true,"rg":942,...}
+#   pc420-awb test             one closed-loop round, DRY RUN (no writes)
+#                              -> {"action":"noop|apply",...}
+#   pc420-awb step             one closed-loop round, applies changes
+#                              -> {"action":"apply","from":[89,115],"to":[92,116],...}
+#   pc420-awb apply <R> <B>    force set WB gains (conf + runtime), clamp enforced
+#                              -> {"action":"apply","from":[...],"to":[R,B]}
+#   pc420-awb status           current gains + last stats file if present
+#   pc420-awb daemon           run closed-loop forever (INTERVAL seconds,
+#                              re-sources CONF_AWB each round, logs JSON)
+#
+# All output: single-line JSON on stdout.  exit 0 = OK, 1 = failed.
+# Policy (deadband/step-cap/gain-range/night-guard) lives in /etc/pc420-awb.conf.
+#
+# Design notes:
+# - awb_stats binary: DC-only JPEG decode, ~10 KB RAM, pure integer.
+# - Gain source of truth stays /etc/pc420-wb.conf (WB_R/WB_B) so the old
+#   wb-fix v2 keeps working unchanged until this script fully replaces it.
+# - This script must be started AFTER prudynt (S31); if used as a daemon
+#   loop later, run it from S94rc.local like wb-fix does.
+
+CONF_WB=/etc/pc420-wb.conf
+CONF_AWB=/etc/pc420-awb.conf
+STATS_BIN=/usr/sbin/awb_stats
+SNAP=/tmp/awb_snap.jpg
+LOG=/run/thingino/pc420-awb.log
+
+# defaults, overridable by CONF_AWB
+GAIN_MIN=60
+GAIN_MAX=170
+STEP_CAP=40	# per-mille max change per round (+-4%)
+DEADBAND=25	# per-mille, skip if |1000-rg| and |1000-bg| both < this
+MAG_BAND=15	# per-mille, |magenta| below this is considered neutral
+MEDSAT_MIN=4	# median sat (max-min) below this = night/IR, skip
+MASK_MIN_PX=25600	# 400 blocks x 64
+SNAP_WAIT=8	# seconds between two snapshot frames
+INTERVAL=600	# daemon loop seconds
+
+# single-instance lock: concurrent rounds would race on conf
+lock_begin() { exec 9>/tmp/pc420-awb.lock; flock 9 || true; }
+lock_end() { flock -u 9 2>/dev/null; }
+
+log() { [ -d "$(dirname "$LOG")" ] && echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+
+jfail() { echo "{\"ok\":false,\"err\":\"$1\"}"; log "FAIL $1"; exit 1; }
+
+# grab two frames, keep the second (device lags one frame on snapshot);
+# one retry on failure - frequent snapshotting can rate-limit on device
+snap() {
+	local i try
+	for try in 1 2; do
+		for i in 1 2; do
+			timeout 10 prudyntctl snapshot -c 0 -q 70 > "$SNAP" 2>/dev/null || return 1
+			[ "$i" = 1 ] && sleep "$SNAP_WAIT"
+		done
+		[ "$(wc -c < "$SNAP")" -gt 10000 ] && return 0
+		sleep 5
+	done
+	return 1
+}
+
+clamp() {
+	if [ "$1" -lt "$2" ]; then echo "$2"; elif [ "$1" -gt "$3" ]; then echo "$3"; else echo "$1"; fi
+}
+
+load_conf() {
+	[ -f "$CONF_AWB" ] && . "$CONF_AWB"
+	WB_R=$(grep -E '^WB_R=' "$CONF_WB" 2>/dev/null | cut -d= -f2 | tr -d ' ')
+	WB_B=$(grep -E '^WB_B=' "$CONF_WB" 2>/dev/null | cut -d= -f2 | tr -d ' ')
+	[ -n "$WB_R" ] && [ -n "$WB_B" ] || jfail "no WB_R/WB_B in $CONF_WB"
+}
+
+get_file() {
+	[ -n "$1" ] && { [ -f "$1" ] || return 1; echo "$1"; return 0; }
+	snap || return 1
+	echo "$SNAP"
+}
+
+cmd_stats() {
+	local f
+	lock_begin
+	f=$(get_file "$1") || jfail "snapshot failed"
+	"$STATS_BIN" "$f" || jfail "awb_stats failed"
+}
+
+# parse integer field from single-line JSON
+jget() { echo "$1" | sed -E "s/.*\"$2\":(-?[0-9]+).*/\1/; t; s/.*/-99999/"; }
+
+cmd_round() {
+	local dry="$1"
+	lock_begin
+	load_conf
+	local f; f=$(get_file "") || jfail "snapshot failed"
+	local st; st=$("$STATS_BIN" "$f") || jfail "awb_stats failed"
+	local rg bg mag med maskpx
+	rg=$(jget "$st" rg); bg=$(jget "$st" bg)
+	mag=$(jget "$st" magenta); med=$(jget "$st" med_sat)
+	maskpx=$(jget "$st" mask_px)
+	[ "$rg" -ge 0 ] || { echo "{\"action\":\"skip\",\"reason\":\"no mask\",\"stats\":$st}"; return 0; }
+	[ "$maskpx" -ge "$MASK_MIN_PX" ] || { echo "{\"action\":\"skip\",\"reason\":\"mask too small\",\"stats\":$st}"; return 0; }
+	[ "$med" -ge "$MEDSAT_MIN" ] || { echo "{\"action\":\"skip\",\"reason\":\"night or low sat\",\"stats\":$st}"; return 0; }
+
+	# per-mille corrections, capped
+	local dr db
+	dr=$(clamp $((1000 - rg)) "-$STEP_CAP" "$STEP_CAP")
+	db=$(clamp $((1000 - bg)) "-$STEP_CAP" "$STEP_CAP")
+
+	local nr nb
+	nr=$((WB_R * (1000 + dr) / 1000))
+	nb=$((WB_B * (1000 + db) / 1000))
+	nr=$(clamp "$nr" "$GAIN_MIN" "$GAIN_MAX")
+	nb=$(clamp "$nb" "$GAIN_MIN" "$GAIN_MAX")
+
+	if [ $((mag < 0 ? -mag : mag)) -lt "$MAG_BAND" ] && \
+	   [ $((1000 - rg < 0 ? rg - 1000 : 1000 - rg)) -lt "$DEADBAND" ] && \
+	   [ $((1000 - bg < 0 ? bg - 1000 : 1000 - bg)) -lt "$DEADBAND" ]; then
+		echo "{\"action\":\"noop\",\"reason\":\"neutral\",\"from\":[$WB_R,$WB_B],\"stats\":$st}"
+		log "noop rg=$rg bg=$bg mag=$mag"
+		return 0
+	fi
+	if [ "$nr" = "$WB_R" ] && [ "$nb" = "$WB_B" ]; then
+		echo "{\"action\":\"noop\",\"reason\":\"clamp-identical\",\"from\":[$WB_R,$WB_B],\"stats\":$st}"
+		return 0
+	fi
+	if [ "$dry" = "dry" ]; then
+		echo "{\"action\":\"apply-dry\",\"from\":[$WB_R,$WB_B],\"to\":[$nr,$nb],\"stats\":$st}"
+		return 0
+	fi
+	sed -i "s/^WB_R=.*/WB_R=$nr/; s/^WB_B=.*/WB_B=$nb/" "$CONF_WB" || jfail "conf write"
+	timeout 8 prudyntctl runtime "{\"image\":{\"core_wb_mode\":1,\"wb_rgain\":$nr,\"wb_bgain\":$nb}}" >/dev/null 2>&1 || true
+	echo "{\"action\":\"apply\",\"from\":[$WB_R,$WB_B],\"to\":[$nr,$nb],\"stats\":$st}"
+	log "apply $WB_R/$WB_B -> $nr/$nb rg=$rg bg=$bg"
+}
+
+cmd_apply() {
+	lock_begin
+	load_conf
+	local r b
+	r=$(clamp "$1" "$GAIN_MIN" "$GAIN_MAX")
+	b=$(clamp "$2" "$GAIN_MIN" "$GAIN_MAX")
+	[ "$r" = "$1" ] && [ "$b" = "$2" ] || true
+	sed -i "s/^WB_R=.*/WB_R=$r/; s/^WB_B=.*/WB_B=$b/" "$CONF_WB" || jfail "conf write"
+	timeout 8 prudyntctl runtime "{\"image\":{\"core_wb_mode\":1,\"wb_rgain\":$r,\"wb_bgain\":$b}}" >/dev/null 2>&1 || true
+	echo "{\"action\":\"apply\",\"from\":[$WB_R,$WB_B],\"to\":[$r,$b]}"
+	log "force $WB_R/$WB_B -> $r/$b"
+}
+
+cmd_status() {
+	load_conf
+	echo "{\"ok\":true,\"wb_r\":$WB_R,\"wb_b\":$WB_B,\"gains\":[$GAIN_MIN,$GAIN_MAX],\"step_cap\":$STEP_CAP,\"deadband\":$DEADBAND}"
+}
+
+cmd_daemon() {
+	while :; do
+		[ -f "$CONF_AWB" ] && . "$CONF_AWB"
+		cmd_round "" || log "round failed"
+		lock_end
+		sleep "$INTERVAL"
+	done
+}
+
+case "$1" in
+	stats)  shift; cmd_stats "$1" ;;
+	test)   cmd_round dry ;;
+	step)   cmd_round "" ;;
+	apply)  [ $# -eq 3 ] || jfail "usage: pc420-awb apply R B"; cmd_apply "$2" "$3" ;;
+	status) cmd_status ;;
+	daemon) cmd_daemon ;;
+	*) echo '{"ok":false,"err":"usage: pc420-awb stats|test|step|apply R B|status|daemon"}'; exit 1 ;;
+esac

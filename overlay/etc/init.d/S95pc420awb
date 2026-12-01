@@ -1,0 +1,29 @@
+#!/bin/sh
+# S95pc420awb - on-device adaptive white balance daemon (after wb-fix in S94).
+# Runs /usr/sbin/pc420-awb daemon; policy in /etc/pc420-awb.conf.
+
+DAEMON=/usr/sbin/pc420-awb
+LOG=/run/thingino/pc420-awb.log
+
+start() {
+	[ -x "$DAEMON" ] || { echo "pc420-awb not installed"; exit 0; }
+	if pidof pc420-awb >/dev/null 2>&1; then
+		echo "pc420-awb already running"
+		return 0
+	fi
+	mkdir -p /run/thingino
+	echo "$(date '+%F %T') daemon start" >> "$LOG" 2>/dev/null
+	"$DAEMON" daemon >> "$LOG" 2>&1 &
+	echo "pc420-awb started (pid $!)"
+}
+
+stop() {
+	killall pc420-awb 2>/dev/null && echo "pc420-awb stopped" || echo "not running"
+}
+
+case "$1" in
+	start)   start ;;
+	stop)    stop ;;
+	restart) stop; sleep 1; start ;;
+	*)       echo "usage: $0 {start|stop|restart}" ;;
+esac

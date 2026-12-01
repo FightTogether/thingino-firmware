@@ -1,23 +1,23 @@
 PRUDYNT_T_SITE_METHOD = git
 PRUDYNT_T_SITE = https://github.com/themactep/prudynt-t
 PRUDYNT_T_SITE_BRANCH = stable
-PRUDYNT_T_VERSION = a61ca60f2a9ab34877b292870e5b1b8223c6590a
+PRUDYNT_T_VERSION = f4b32289359d176fb0795d9f3735af0bd9d6d2fd
 
 PRUDYNT_T_OVERRIDE_FILE = $(BR2_EXTERNAL_THINGINO_PATH)/$(CAMERA_SUBDIR)/$(CAMERA)/prudynt.json
 
 PRUDYNT_T_GIT_SUBMODULES = YES
 
-# The IMP headers come from the include submodule. The pinned prudynt-t commit
-# still records the commit before the T32 2.2.0 headers were added, so advance
-# the submodule to the one that carries them.
+# PC420 custom: f4b3228 is the .175-proven build carrying DayNightWorker.
+# It uses its own include submodule (4e04a600); no headers override needed.
+
 PRUDYNT_T_HEADERS_REPO = https://github.com/gtxaspec/ingenic-headers
 PRUDYNT_T_HEADERS_VERSION = 5bacc0f6ed70221081fe3f0aaa5e7f47aff89deb
-define PRUDYNT_T_UPDATE_HEADERS
-	rm -rf $(@D)/include
-	git clone --quiet --no-checkout $(PRUDYNT_T_HEADERS_REPO) $(@D)/include
-	git -C $(@D)/include checkout --quiet $(PRUDYNT_T_HEADERS_VERSION)
-endef
-PRUDYNT_T_POST_EXTRACT_HOOKS += PRUDYNT_T_UPDATE_HEADERS
+#define PRUDYNT_T_UPDATE_HEADERS
+#	rm -rf $(@D)/include
+#	git clone --quiet --no-checkout $(PRUDYNT_T_HEADERS_REPO) $(@D)/include
+#	git -C $(@D)/include checkout --quiet $(PRUDYNT_T_HEADERS_VERSION)
+#endef
+#PRUDYNT_T_POST_EXTRACT_HOOKS += PRUDYNT_T_UPDATE_HEADERS
 
 PRUDYNT_T_DEPENDENCIES += ingenic-lib
 ifeq ($(BR2_PACKAGE_OPENIMP),y)

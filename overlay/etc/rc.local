@@ -6,6 +6,7 @@
 # Make sure that the script will "exit 0" on success or any other
 # value on error.
 
-echo "Ciao"
+# PC420: manual WB self-heal daemon (runtime WB not persistent across reboot).
+/usr/sbin/pc420-wb-fix >/dev/null 2>&1 &
 
 exit 0
