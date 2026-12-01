@@ -84,10 +84,16 @@ override define LIVE555_INSTALL_STAGING_CMDS
 	)
 endef
 
-# live555 is only linked statically by raptor's rsd-555; nothing needs to
-# ship on the target.
+# PC420 custom: f4b3228 prudynt links live555 dynamically, so the shared
+# libraries must ship on the target (newer prudynt revisions link them
+# statically, which is why upstream had this as a no-op).
 override define LIVE555_INSTALL_TARGET_CMDS
-	:
+	$(if $(filter y,$(BR2_PACKAGE_PRUDYNT_T_DYNAMIC)), \
+		$(TARGET_MAKE_ENV) $(MAKE) DESTDIR=$(TARGET_DIR) PREFIX=/usr -C $(@D)/groupsock install && \
+		$(TARGET_MAKE_ENV) $(MAKE) DESTDIR=$(TARGET_DIR) PREFIX=/usr -C $(@D)/liveMedia install && \
+		$(TARGET_MAKE_ENV) $(MAKE) DESTDIR=$(TARGET_DIR) PREFIX=/usr -C $(@D)/UsageEnvironment install && \
+		$(TARGET_MAKE_ENV) $(MAKE) DESTDIR=$(TARGET_DIR) PREFIX=/usr -C $(@D)/BasicUsageEnvironment install \
+	)
 endef
 
 override LIVE555_CFLAGS += -DALLOW_RTSP_SERVER_PORT_REUSE

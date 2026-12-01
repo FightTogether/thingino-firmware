@@ -31,6 +31,9 @@ PRUDYNT_T_DEPENDENCIES += libaudioprocess-neo
 endif
 PRUDYNT_T_DEPENDENCIES += host-thingino-jct thingino-jct
 PRUDYNT_T_DEPENDENCIES += thingino-libcurl thingino-webui thingino-agent
+# PC420 custom (f4b3228): RTSP/RTP stack (liveMedia.hh etc.) and OSD font
+# (schrift.h) are unconditional includes in this prudynt revision.
+PRUDYNT_T_DEPENDENCIES += thingino-live555 libschrift
 
 ifeq ($(BR2_PACKAGE_PRUDYNT_T_FFMPEG),y)
 	PRUDYNT_T_DEPENDENCIES += thingino-ffmpeg
@@ -127,9 +130,13 @@ else
 PRUDYNT_CFLAGS += -DISP_CH0_PRE_DEQUEUE_TIME=0
 endif
 
-# Add include paths
+# Add include paths (f4b3228 includes liveMedia.hh without a subdirectory prefix)
 PRUDYNT_CFLAGS += \
-	-I$(STAGING_DIR)/usr/include
+	-I$(STAGING_DIR)/usr/include \
+	-I$(STAGING_DIR)/usr/include/liveMedia \
+	-I$(STAGING_DIR)/usr/include/groupsock \
+	-I$(STAGING_DIR)/usr/include/UsageEnvironment \
+	-I$(STAGING_DIR)/usr/include/BasicUsageEnvironment
 
 # OpenSSL support - link against OpenSSL if available
 ifeq ($(BR2_PACKAGE_OPENSSL),y)
