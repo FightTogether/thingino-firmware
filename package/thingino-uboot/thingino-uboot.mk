@@ -151,8 +151,10 @@ endef
 UBOOT_PRE_BUILD_HOOKS += THINGINO_GENERATE_UBOOT_ENV
 
 # THINGINO_PATCH_DEV_ENV computes the data partition size and guards against
-# JFFS2 being unable to mount: it needs >= 3 erase blocks (the 2026-12-01 PC420
-# bug produced 128KB/2 blocks -> "Too few erase blocks (2)" -> read-only /etc).
+# JFFS2 being unable to mount. JFFS2 needs >= 5 erase blocks (4 reserved for
+# garbage collection + 1 for data); the 2026-12-01 PC420 bug produced 128KB/2
+# and then 256KB/4 blocks -> "Too few erase blocks (N)" -> read-only /etc.
+# Fail the build instead of shipping a brick-prone image.
 define THINGINO_PATCH_DEV_ENV
 	@if [ -f $(@D)/include/configs/isvp_common.h ] && [ -f $(THINGINO_BINARIES_DIR)/uImage ] && [ -f $(THINGINO_BINARIES_DIR)/rootfs.squashfs ]; then \
 		KERNEL_OFFSET=$$(( $(U_BOOT_PARTITION_SIZE) + $(UB_ENV_PARTITION_SIZE) + $(BACKUP_PARTITION_SIZE) )); \
@@ -164,7 +166,7 @@ define THINGINO_PATCH_DEV_ENV
 		FLASH_SIZE_KB=$$(( $(or $(FLASH_LAYOUT_MB),$(FLASH_SIZE_MB)) * 1024 )); \
 		DATA_SIZE_KB=$$(( $$FLASH_SIZE_KB - $$ROOTFS_OFFSET_KB - $$ROOTFS_SIZE_KB )); \
 		DATA_OFFSET=$$(( $$ROOTFS_OFFSET + $$ROOTFS_SIZE_ALIGNED )); \
-		if [ $$DATA_SIZE_KB -lt $(shell echo $$(($(JFFS2_NOR_ERASE_BLOCK) * 3 / 1024))) ]; then echo "ERROR: data partition is $${DATA_SIZE_KB}KB (< 3 erase blocks); jffs2 will not mount. Shrink KERNEL_PARTITION_SIZE or rootfs in the camera defconfig." >&2; exit 1; fi; \
+		if [ $$DATA_SIZE_KB -lt $(shell echo $$(($(JFFS2_NOR_ERASE_BLOCK) * 5 / 1024))) ]; then echo "ERROR: data partition is $${DATA_SIZE_KB}KB (< 5 erase blocks); jffs2 will not mount. Shrink KERNEL_PARTITION_SIZE or rootfs (squashfs block size) in the camera defconfig." >&2; exit 1; fi; \
 		MTDPARTS="$(THINGINO_UBOOT_FLASH_CONTROLLER):$(U_BOOT_SIZE_KB)k(boot),$(UB_ENV_SIZE_KB)k(env),$(BACKUP_SIZE_KB)k(backup),$(KERNEL_SIZE_KB)k(kernel),$${ROOTFS_SIZE_KB}k(rootfs),$${DATA_SIZE_KB}k(data),$${FLASH_SIZE_KB}k@0(all)"; \
 		echo "Compiling U-Boot with mtdparts=$$MTDPARTS"; \
 		sed -i "s|CONFIG_MTDPARTS_DEFAULT=.*|CONFIG_MTDPARTS_DEFAULT=\"$$MTDPARTS\"|" $(@D)/include/configs/isvp_common.h; \

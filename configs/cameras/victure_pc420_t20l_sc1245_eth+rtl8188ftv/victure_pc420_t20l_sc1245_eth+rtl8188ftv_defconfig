@@ -19,8 +19,15 @@ BR2_THINGINO_RMEM_MB=15
 BR2_THINGINO_SDCARD=y
 FLASH_SIZE_MB=8
 KERNEL_VERSION_3=y
-# PC420 2026-12-01: rootfs grew to 6110KB; stock 1600KB kernel partition left
-# only 128KB (2 erase blocks) for the JFFS2 data overlay, which jffs2 cannot
-# mount ("Too few erase blocks (2)"). uImage is only 1444KB, so shrink kernel
-# to 1472KB and give data 256KB (4 erase blocks). See PC420_颜色问题排查经验总结.md.
+# PC420 2026-12-02: JFFS2 overlay needs >= 5 erase blocks (320KB). The 1472KB
+# kernel + 6144KB rootfs layout left only 256KB (4 blocks) -> "Too few erase
+# blocks (4)" -> read-only /etc. Kernel partition MUST stay a multiple of the
+# 64KB erase block (1472KB = 23 blocks); uImage is 1444KB and the next smaller
+# aligned value (1408KB) cannot hold it. So shrink rootfs instead: 1024K
+# squashfs blocks. Verified locally by rebuilding the same rootfs with
+# mksquashfs -comp xz: 256K -> 6112KB, 512K -> 5996KB, 1024K -> 5896KB
+# (aligned 5952KB), giving data = 8192-320-1472-5952 = 448KB = 7 erase blocks.
+# See PC420_颜色问题排查经验总结.md.
 KERNEL_PARTITION_SIZE=1507328
+BR2_TARGET_ROOTFS_SQUASHFS_BS_1024K=y
+# BR2_TARGET_ROOTFS_SQUASHFS_BS_256K is not set
