@@ -19,3 +19,8 @@ BR2_THINGINO_RMEM_MB=15
 BR2_THINGINO_SDCARD=y
 FLASH_SIZE_MB=8
 KERNEL_VERSION_3=y
+# PC420 2026-12-01: rootfs grew to 6110KB; stock 1600KB kernel partition left
+# only 128KB (2 erase blocks) for the JFFS2 data overlay, which jffs2 cannot
+# mount ("Too few erase blocks (2)"). uImage is only 1444KB, so shrink kernel
+# to 1472KB and give data 256KB (4 erase blocks). See PC420_颜色问题排查经验总结.md.
+KERNEL_PARTITION_SIZE=1507328

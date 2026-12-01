@@ -435,7 +435,10 @@ DATA_BIN_SIZE_ALIGNED = $(shell echo $$((($(DATA_BIN_SIZE) + $(ALIGN_BLOCK) - 1)
 U_BOOT_PARTITION_SIZE := $(shell echo $$(($(U_BOOT_SIZE_KB) * 1024)))
 UB_ENV_PARTITION_SIZE := $(shell echo $$(($(UB_ENV_SIZE_KB) * 1024)))
 BACKUP_PARTITION_SIZE := $(shell echo $$(($(BACKUP_SIZE_KB) * 1024)))
-KERNEL_PARTITION_SIZE := 1638400  # 1600KB universal (aligned max kernel: 1581008B)
+# 1600KB universal default (aligned max kernel: 1581008B). A camera defconfig
+# may shrink this (e.g. PC420: 1472KB) to give the JFFS2 data partition enough
+# erase blocks; see THINGINO_PATCH_DEV_ENV in thingino-uboot.mk for the guard.
+KERNEL_PARTITION_SIZE ?= 1638400
 ROOTFS_PARTITION_SIZE = $(ROOTFS_BIN_SIZE_ALIGNED)
 
 export U_BOOT_PARTITION_SIZE
