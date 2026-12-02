@@ -4,19 +4,26 @@
 set -euo pipefail
 
 TAG=""
+VERSION=""
 HASH=""
 REPO=""
 OUT="release_notes.md"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --tag)  TAG="$2";  shift 2 ;;
-        --hash) HASH="$2"; shift 2 ;;
-        --repo) REPO="$2"; shift 2 ;;
-        --out)  OUT="$2";  shift 2 ;;
+        --tag)     TAG="$2";     shift 2 ;;
+        --version) VERSION="$2"; shift 2 ;;
+        --hash)    HASH="$2";    shift 2 ;;
+        --repo)    REPO="$2";    shift 2 ;;
+        --out)     OUT="$2";     shift 2 ;;
         *) echo "unknown argument: $1" >&2; exit 1 ;;
     esac
 done
+
+# Backward-compatible fallback for callers that only pass a tag.
+if [[ -z "$VERSION" ]]; then
+    VERSION="$TAG"
+fi
 
 DATE=$(date -u +'%Y-%m-%d')
 
@@ -60,12 +67,13 @@ if [[ ! -f "$TEMPLATE" ]]; then
     exit 1
 fi
 
-python3 - "$TEMPLATE" "$OUT" "$TAG" "$DATE" "$HASH" "$CHANGES" <<'PY'
+python3 - "$TEMPLATE" "$OUT" "$TAG" "$VERSION" "$DATE" "$HASH" "$CHANGES" <<'PY'
 import pathlib, sys
 
-tpl_path, out_path, tag, date, git_hash, changes = sys.argv[1:]
+tpl_path, out_path, tag, version, date, git_hash, changes = sys.argv[1:]
 text = pathlib.Path(tpl_path).read_text(encoding="utf-8")
 text = (text.replace("{{TAG_NAME}}", tag)
+            .replace("{{RELEASE_VERSION}}", version)
             .replace("{{DATE}}", date)
             .replace("{{GIT_HASH}}", git_hash or "unknown")
             .replace("{{CHANGES}}", changes))

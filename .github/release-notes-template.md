@@ -1,7 +1,9 @@
-# Thingino 固件 {{TAG_NAME}}
+# Thingino 固件 {{RELEASE_VERSION}}
 
 | 项目 | 值 |
 | --- | --- |
+| 固件版本 | `{{RELEASE_VERSION}}` |
+| Release Tag | `{{TAG_NAME}}` |
 | 构建日期 | {{DATE}} (UTC) |
 | 分支 | `stable` |
 | 提交 | `{{GIT_HASH}}` |

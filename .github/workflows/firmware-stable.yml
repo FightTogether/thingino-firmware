@@ -41,6 +41,10 @@ on:
         type: string
         description: 'Comma-separated list of boards to build (e.g. board1,board2)'
         required: false
+      version_override:
+        type: string
+        description: 'Optional explicit firmware version, e.g. v2026.12.02+1 (auto-generated if empty)'
+        required: false
 
 # The default GITHUB_TOKEN on this fork is read-only. Without an explicit
 # contents: write grant, "git push <tag>" and "gh release create" both fail with
@@ -128,16 +132,32 @@ jobs:
     if: needs.check-updates.outputs.should_build == 'true'
     outputs:
       tag_name: ${{ steps.set_tag.outputs.tag_name }}
+      release_version: ${{ steps.set_tag.outputs.release_version }}
     steps:
       - name: Set timezone
         run: |
           sudo timedatectl set-timezone ${{ env.TZ }}
 
-      - name: Configure TAG_NAME
+      - name: Configure release version and TAG_NAME
         id: set_tag
         run: |
-          TAG_NAME="$TAG_NAME-$(TZ=UTC date +'%Y-%m-%d')"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          DATE_UTC="$(TZ=UTC date +'%Y-%m-%d')"
+          VERSION_OVERRIDE="${{ github.event.inputs.version_override || '' }}"
+          if [[ -n "$VERSION_OVERRIDE" ]]; then
+            if [[ ! "$VERSION_OVERRIDE" =~ ^v?[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]]; then
+              echo "Invalid version_override: $VERSION_OVERRIDE" >&2
+              exit 1
+            fi
+            [[ "$VERSION_OVERRIDE" == v* ]] || VERSION_OVERRIDE="v$VERSION_OVERRIDE"
+            RELEASE_VERSION="$VERSION_OVERRIDE"
+          else
+            RELEASE_VERSION="v$(TZ=UTC date +'%Y.%m.%d')+r${GITHUB_RUN_NUMBER}.${SHORT_SHA}"
+          fi
+          TAG_NAME="firmware-${DATE_UTC}-r${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          echo "RELEASE_VERSION=$RELEASE_VERSION" >> $GITHUB_ENV
           echo "TAG_NAME=$TAG_NAME" >> $GITHUB_ENV
+          echo "release_version=$RELEASE_VERSION" >> $GITHUB_OUTPUT
           echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
 
       - name: Checkout repository
@@ -162,9 +182,9 @@ jobs:
           if gh release view "$TAG_NAME" --repo "${{ github.repository }}" &>/dev/null; then
             echo "Release $TAG_NAME already exists."
           else
-            echo "Creating pre-release $TAG_NAME (notes are filled in by finalize-release)."
+            echo "Creating pre-release $TAG_NAME for $RELEASE_VERSION."
             gh release create "$TAG_NAME" --repo "${{ github.repository }}" \
-              --title "$TAG_NAME" \
+              --title "$RELEASE_VERSION ($TAG_NAME)" \
               --notes "构建进行中，完成后由 finalize-release 自动补齐固件与发布说明。" \
               --prerelease
           fi
@@ -319,6 +339,7 @@ jobs:
           echo "GIT_BRANCH=$(git branch --show-current)" >> $GITHUB_ENV
           echo "TG_DISABLED=${{ github.event.inputs.tg_disabled || 'false' }}" >> $GITHUB_ENV
           echo "TAG_NAME=${{ needs.prepare-release.outputs.tag_name }}" >> $GITHUB_ENV
+          echo "RELEASE_VERSION=${{ needs.prepare-release.outputs.release_version }}" >> $GITHUB_ENV
 
           echo "GIT_HASH=$(git rev-parse --short ${GITHUB_SHA})" >> $GITHUB_OUTPUT
           echo "TAG_NAME=${{ needs.prepare-release.outputs.tag_name }}" >> $GITHUB_OUTPUT
@@ -376,6 +397,8 @@ jobs:
       - name: Build firmware
         if: ${{ github.event.inputs.debug_enabled != 'true' }}
         run: |
+          export THINGINO_RELEASE_VERSION="${{ needs.prepare-release.outputs.release_version }}"
+          export THINGINO_RELEASE_TAG="${{ needs.prepare-release.outputs.tag_name }}"
           BOARD=${{ matrix.thingino-version }} make fast WORKFLOW=1
           TIME=$(date -d @${SECONDS} +%M:%S)
           echo "TIME=${TIME}" >> ${GITHUB_ENV}
@@ -505,6 +528,7 @@ jobs:
         run: |
           echo "GIT_HASH=${{ needs.buildroot.outputs.git_hash }}" >> $GITHUB_ENV
           echo "TAG_NAME=${{ needs.prepare-release.outputs.tag_name }}" >> $GITHUB_ENV
+          echo "RELEASE_VERSION=${{ needs.prepare-release.outputs.release_version }}" >> $GITHUB_ENV
 
       - name: Checkout repository source
         uses: actions/checkout@v5
@@ -517,6 +541,7 @@ jobs:
         run: |
           bash .github/scripts/generate-release-notes.sh \
             --tag "${{ env.TAG_NAME }}" \
+            --version "${{ env.RELEASE_VERSION }}" \
             --hash "${{ needs.buildroot.outputs.git_hash }}" \
             --repo "${{ github.repository }}" \
             --out "$(pwd)/release_notes.md"
@@ -529,7 +554,7 @@ jobs:
           if ! gh release view "$TAG_NAME" --repo "${{ github.repository }}" &>/dev/null; then
             echo "Release $TAG_NAME missing - creating it with the generated notes"
             gh release create "$TAG_NAME" --repo "${{ github.repository }}" \
-              --title "$TAG_NAME" --prerelease \
+              --title "$RELEASE_VERSION ($TAG_NAME)" --prerelease \
               --notes-file "${{ env.RELEASE_NOTES_FILE }}"
           fi
 
@@ -540,6 +565,7 @@ jobs:
           echo "Publishing notes for $TAG_NAME (build succeeded)"
           gh release edit "$TAG_NAME" --repo "${{ github.repository }}" \
             --latest --draft=false --prerelease=false \
+            --title "$RELEASE_VERSION ($TAG_NAME)" \
             --notes-file "${{ env.RELEASE_NOTES_FILE }}"
           echo "Release $TAG_NAME marked as latest"
 

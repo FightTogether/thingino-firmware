@@ -32,6 +32,19 @@ BUILD_ID="${GIT_BRANCH}+${GIT_HASH:0:7}, ${BUILD_TIME}"
 COMMIT_ID="${GIT_BRANCH}+${GIT_HASH:0:7}, ${GIT_TIME}"
 cd -
 
+# CI supplies a unique, human-readable release version for every build. Keep
+# the legacy BUILD_ID/COMMIT_ID formats intact for existing consumers; expose
+# the release identity through dedicated os-release fields instead.
+RELEASE_VERSION=${THINGINO_RELEASE_VERSION:-}
+RELEASE_TAG=${THINGINO_RELEASE_TAG:-}
+VERSION_ENTRIES=""
+if [ -n "$RELEASE_VERSION" ]; then
+	VERSION_ENTRIES+="THINGINO_VERSION=\"${RELEASE_VERSION}\""$'\n'
+fi
+if [ -n "$RELEASE_TAG" ]; then
+	VERSION_ENTRIES+="THINGINO_RELEASE_TAG=\"${RELEASE_TAG}\""$'\n'
+fi
+
 if grep -q "^BR2_TOOLCHAIN_USES_GLIBC=y" "$BR2_CONFIG"; then
 	LIBC="glibc"
 elif grep -q "^BR2_TOOLCHAIN_USES_UCLIBC=y" "$BR2_CONFIG"; then
@@ -108,7 +121,7 @@ SOC=${SOC_FAMILY}
 SOC_ARCH=${SOC_ARCH}
 IMAGE_ID=${IMAGE_ID}
 IMAGE_NAME=\"${IMAGE_NAME}\"
-BUILD_ID=\"${BUILD_ID}\"
+${VERSION_ENTRIES}BUILD_ID=\"${BUILD_ID}\"
 BUILD_TIME=\"${BUILD_TIME}\"
 COMMIT_ID=\"${COMMIT_ID}\"
 BOOTLOADER=${BOOTLOADER}
