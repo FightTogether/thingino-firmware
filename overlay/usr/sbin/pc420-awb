@@ -30,6 +30,8 @@ CONF_WB=/etc/pc420-wb.conf
 CONF_AWB=/etc/pc420-awb.conf
 STATS_BIN=/usr/sbin/awb_stats
 SNAP=/tmp/awb_snap.jpg
+# Shared with pc420-wb-fix: prudyntctl snapshot must never run concurrently.
+SNAP_LOCK=/tmp/pc420-snapshot.lock
 LOG=/run/thingino/pc420-awb.log
 
 # defaults, overridable by CONF_AWB
@@ -51,19 +53,31 @@ log() { [ -d "$(dirname "$LOG")" ] && echo "$(date '+%F %T') $*" >> "$LOG" 2>/de
 
 jfail() { echo "{\"ok\":false,\"err\":\"$1\"}"; log "FAIL $1"; exit 1; }
 
-# grab two frames, keep the second (device lags one frame on snapshot);
-# one retry on failure - frequent snapshotting can rate-limit on device
+# Grab two frames, keep the second (device lags one frame on snapshot).
+# A cross-script lock keeps wb-fix and this daemon from hammering prudynt's
+# control socket at the same time during startup. BusyBox flock needs an fd,
+# not `flock FILE -c CMD`.
 snap() {
-	local i try
+	local i try rc
+	exec 8>"$SNAP_LOCK"
+	flock 8 || return 1
+	rc=1
 	for try in 1 2; do
 		for i in 1 2; do
-			timeout 10 prudyntctl snapshot -c 0 -q 70 > "$SNAP" 2>/dev/null || return 1
+			if ! timeout 10 prudyntctl snapshot -c 0 -q 70 > "$SNAP" 2>/dev/null; then
+				rc=1
+				break 2
+			fi
 			[ "$i" = 1 ] && sleep "$SNAP_WAIT"
 		done
-		[ "$(wc -c < "$SNAP")" -gt 10000 ] && return 0
+		if [ "$(wc -c < "$SNAP")" -gt 10000 ]; then
+			rc=0
+			break
+		fi
 		sleep 5
 	done
-	return 1
+	flock -u 8 2>/dev/null
+	return $rc
 }
 
 clamp() {

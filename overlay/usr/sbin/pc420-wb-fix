@@ -1,10 +1,13 @@
 #!/bin/sh
-# PC420 SC1245 color fix (v2: re-source conf every cycle so Mac adaptive loop
-# can update /etc/pc420-wb.conf live).
+# PC420 SC1245 color fix (v3: delayed startup + shared prudynt control lock).
+# The config is re-sourced every cycle so the AWB daemon can update WB gains
+# live; snapshot calls are serialized with pc420-awb via /tmp flock.
 CONF=/etc/pc420-wb.conf
+SNAP_LOCK=/tmp/pc420-snapshot.lock
 : "${WB_R:=72}"
 : "${WB_B:=117}"
 : "${WB_RECHECK:=300}"
+: "${START_DELAY:=150}"
 LOG=/run/thingino/pc420-wb.log
 mkdir -p /run/thingino
 
@@ -13,10 +16,22 @@ apply() {
     echo "$(date "+%F %T") applied WB r=$WB_R b=$WB_B" >> "$LOG"
 }
 
+snapshot_ok() {
+    exec 8>"$SNAP_LOCK"
+    flock 8 || return 1
+    timeout 6 prudyntctl snapshot -c 0 -q 70 >/dev/null 2>&1
+    rc=$?
+    flock -u 8 2>/dev/null
+    return $rc
+}
+
+# prudynt's HTTP/control plane can take >60s to settle on T20L. Starting WB
+# or AWB snapshots during that window wedges the streamer and trips watchdog.
+sleep "$START_DELAY"
+
 i=0
-while [ "$i" -lt 24 ]; do
-    if pidof prudynt >/dev/null 2>&1 && \
-       timeout 6 prudyntctl snapshot -c 0 -q 70 >/dev/null 2>&1; then
+while [ "$i" -lt 12 ]; do
+    if pidof prudynt >/dev/null 2>&1 && snapshot_ok; then
         break
     fi
     i=$((i+1))
