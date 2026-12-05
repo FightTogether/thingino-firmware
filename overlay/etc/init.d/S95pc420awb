@@ -12,7 +12,17 @@ DELAY_PID_FILE=/run/pc420-awb-delay.pid
 START_DELAY=180
 [ -f "$CONF" ] && . "$CONF"
 
+# PC420: AWB closed-loop daemon is DISABLED BY DEFAULT for stability.
+# It periodically grabs snapshots and rewrites /etc/pc420-wb.conf; on this
+# 512KB-overlay / ~1MB-free T20L that sustained load was a prime suspect for
+# the periodic hangs. Fixed WB from pc420-wb.conf (applied by pc420-wb-fix in
+# rc.local) is used instead. To re-enable, set AWB_AUTO=1 here (or in the
+# conf) and reboot; the daemon itself is fully intact.
+AWB_AUTO=0
+[ -f "$CONF" ] && . "$CONF"
+
 start() {
+	[ "$AWB_AUTO" = "1" ] || { echo "pc420-awb auto-start disabled (AWB_AUTO=0); run 'pc420-awb daemon' manually to enable"; return 0; }
 	[ -x "$DAEMON" ] || { echo "pc420-awb not installed"; exit 0; }
 	mkdir -p /run/thingino
 	exec 7>"$LOCK"
