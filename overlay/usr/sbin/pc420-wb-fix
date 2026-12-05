@@ -8,6 +8,11 @@ SNAP_LOCK=/tmp/pc420-snapshot.lock
 : "${WB_B:=117}"
 : "${WB_RECHECK:=300}"
 : "${START_DELAY:=150}"
+# PC420: the periodic snapshot() call is a known load/hang trigger on this
+# 512KB-overlay T20L; combined with the watchdog mis-judging it, it wedged the
+# streamer. Skip snapshots by default and only push the calibrated fixed WB.
+# Set SNAPSHOT_ENABLE=1 here (or in CONF) to restore the old behavior.
+: "${SNAPSHOT_ENABLE:=0}"
 LOG=/run/thingino/pc420-wb.log
 mkdir -p /run/thingino
 
@@ -29,14 +34,20 @@ snapshot_ok() {
 # or AWB snapshots during that window wedges the streamer and trips watchdog.
 sleep "$START_DELAY"
 
-i=0
-while [ "$i" -lt 12 ]; do
-    if pidof prudynt >/dev/null 2>&1 && snapshot_ok; then
-        break
-    fi
-    i=$((i+1))
-    sleep 5
-done
+# Load conf once up front so its values (including SNAPSHOT_ENABLE override)
+# are in effect before the snapshot decision.
+[ -f "$CONF" ] && . "$CONF"
+
+if [ "$SNAPSHOT_ENABLE" = 1 ]; then
+    i=0
+    while [ "$i" -lt 12 ]; do
+        if pidof prudynt >/dev/null 2>&1 && snapshot_ok; then
+            break
+        fi
+        i=$((i+1))
+        sleep 5
+    done
+fi
 . "$CONF"
 apply
 while true; do

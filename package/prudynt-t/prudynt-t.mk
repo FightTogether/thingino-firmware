@@ -376,6 +376,14 @@ define PRUDYNT_T_INSTALL_TARGET_CMDS
 	fi
 	$(INSTALL) -D -m 0755 $(PRUDYNT_T_PKGDIR)/files/S32prudyntwd \
 		$(TARGET_DIR)/etc/init.d/S32prudyntwd
+	# PC420: disable Stream Watchdog autostart. On the T20L its HTTP/RTSP
+	# liveness probe repeatedly mis-judges a healthy stream as down while
+	# Frigate is connecting, then force-restarts prudynt and drags the whole
+	# system into a hard reset loop. Keep the script intact but non-executable
+	# so it never runs at boot; rename to .disabled for clarity. To restore,
+	# mv S32prudyntwd.disabled S32prudyntwd (and chmod +x).
+	mv $(TARGET_DIR)/etc/init.d/S32prudyntwd $(TARGET_DIR)/etc/init.d/S32prudyntwd.disabled
+	chmod 0644 $(TARGET_DIR)/etc/init.d/S32prudyntwd.disabled
 	if [ "$(BR2_PACKAGE_THINGINO_ONVIF)" = "y" ]; then \
 		$(INSTALL) -D -m 0755 $(PRUDYNT_T_PKGDIR)/files/S96onvif_discovery \
 			$(TARGET_DIR)/etc/init.d/S96onvif_discovery; \
