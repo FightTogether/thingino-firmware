@@ -6,5 +6,8 @@
       "pin": 50,
       "active_low": true
     }
+  },
+  "watchdog": {
+    "disable": true
   }
 }

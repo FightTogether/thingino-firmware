@@ -5,3 +5,8 @@ gpio_default=18O 50o 52i 59i 63o 75o 78O 79o 80o 81o
 # env var overrides the compiled value at runtime; 5s gives a usable window
 # for TTL recovery without a CH341A programmer. Camera-specific on purpose.
 bootdelay=5
+# K99watchdog keys off this: literal "false" stops it launching the busybox
+# watchdog feeder, so /dev/watchdog is never opened. Fixes the r20 boot loop
+# where the unit reaches login: then is hard-reset at a fixed ~60s by the
+# hardware watchdog (CPU0 RESET ERROR, reset point drifting across init tail).
+watchdog_enabled=false
