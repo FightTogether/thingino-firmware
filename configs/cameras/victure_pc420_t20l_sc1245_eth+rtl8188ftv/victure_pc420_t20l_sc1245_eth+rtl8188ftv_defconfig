@@ -14,15 +14,14 @@ BR2_THINGINO_AUDIO=y
 BR2_THINGINO_AUDIO_GPIO=63
 BR2_THINGINO_AUDIO_GPIO_LOW=y
 BR2_THINGINO_BUTTON=y
-# PC420 r23 (2026-12-19): memory-starvation fix. SSH capture at 127s uptime
-# showed MemTotal 29500kB with MemFree 1104kB and no swap -> prudynt (pid up)
-# cannot get its last DMA/first-frame buffer and wedges the whole box (dropbear
-# and uhttpd stop responding; kernel still answers ICMP). This is the real
-# root cause behind the earlier "reboot loop": the OOM killed the watchdog
-# feeder, which then hard-reset. Give Linux ~10MB more by shrinking the
-# ISP/VPU carve-outs (both values are within ranges used by other T20L configs).
-BR2_THINGINO_ISPMEM_MB=12
-BR2_THINGINO_RMEM_MB=8
+# PC420 r25 (2026-12-19): vendor ISP needs the full rmem+ispmem carve-out.
+# r23 shrank it (12/8) which fixed the Linux OOM but starved the proprietary
+# ISP once isp_bypass=false (r24) -> encoder 'polling timeouts', no frames.
+# Restore ISP memory to 15/15 and fight the OOM instead by disabling unused
+# daemons in scripts/rootfs_script.sh (PC420 block): the board has no Ethernet
+# and ONVIF/agent are not needed for local RTSP/WebUI viewing.
+BR2_THINGINO_ISPMEM_MB=15
+BR2_THINGINO_RMEM_MB=15
 BR2_THINGINO_SDCARD=y
 FLASH_SIZE_MB=8
 KERNEL_VERSION_3=y

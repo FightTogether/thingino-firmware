@@ -201,3 +201,18 @@ fi
 # BusyBox is built with long options enabled (CONFIG_LONG_OPTS=y in
 # package/busybox/busybox.config), so scripts/check-busybox-lopts.sh no longer
 # applies to the generated init scripts.
+
+# PC420: the 64MB T20L has only ~34MB for Linux once the vendor ISP keeps its
+# full rmem+ispmem carve-out. Free RAM (avoid the prudynt OOM) by disabling
+# services this board never uses: it has no Ethernet, and ONVIF / the cloud
+# agent are not needed for local WebUI + RTSP. Rename to .disabled + drop the
+# exec bit so init never launches them; mv them back to restore.
+if [ "${CAMERA:-}" = "victure_pc420_t20l_sc1245_eth+rtl8188ftv" ]; then
+	for s in S40wired-gateway S41ifplugd S42wireguard S96onvif_discovery S97onvif_notify S95agent; do
+		if [ -f "${TARGET_DIR}/etc/init.d/${s}" ]; then
+			mv "${TARGET_DIR}/etc/init.d/${s}" "${TARGET_DIR}/etc/init.d/${s}.disabled"
+			chmod 0644 "${TARGET_DIR}/etc/init.d/${s}.disabled"
+		fi
+	done
+fi
+
