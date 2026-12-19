@@ -8,6 +8,7 @@
     }
   },
   "watchdog": {
-    "disable": true
+    "disable": false,
+    "timeout": 120
   }
 }
