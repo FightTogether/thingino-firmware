@@ -22,6 +22,14 @@ BR2_THINGINO_BUTTON=y
 # and ONVIF/agent are not needed for local RTSP/WebUI viewing.
 BR2_THINGINO_ISPMEM_MB=15
 BR2_THINGINO_RMEM_MB=15
+# PC420 r26: switch to the Open TX-ISP kernel driver (replaces the proprietary
+# tx-isp-t20.ko that registered but never delivered frames to prudynt ->
+# 'Encoder ch0 polling timeouts' / IMP_FrameSource_EnableChn(1)=-1 / no picture).
+# Keep the stock libimp.so userspace so prudynt (and its IMP_AENC audio) is
+# unchanged; this isolates the kernel driver as the variable. Matches the
+# *_openisp profile but stays on this one to keep the jffs2/watchdog/trims fixes.
+BR2_PACKAGE_THINGINO_ISP_OPEN=y
+BR2_PACKAGE_THINGINO_ISP_OPEN_VENDOR_LIBIMP=y
 BR2_THINGINO_SDCARD=y
 FLASH_SIZE_MB=8
 KERNEL_VERSION_3=y
