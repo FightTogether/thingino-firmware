@@ -6,7 +6,16 @@
 # Make sure that the script will "exit 0" on success or any other
 # value on error.
 
-# PC420: manual WB self-heal daemon (runtime WB not persistent across reboot).
+# PC420 r27: boot-completion marker in tmpfs (no overlay wear) so post-flash
+# diagnosis can tell whether init finished and how much RAM was left.
+mkdir -p /run/thingino
+{
+	echo "boot_done $(date '+%F %T')"
+	free 2>/dev/null
+	cat /proc/loadavg 2>/dev/null
+} >/run/thingino/boot-marker.log 2>&1
+
+# PC420: manual WB self-heal daemon (r27: no-op unless WB_FIX_ENABLE=1).
 /usr/sbin/pc420-wb-fix >/dev/null 2>&1 &
 
 exit 0

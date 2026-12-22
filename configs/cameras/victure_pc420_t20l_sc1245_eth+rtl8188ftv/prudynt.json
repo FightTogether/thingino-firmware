@@ -7,7 +7,7 @@
     "script_path": "/sbin/daynight",
     "total_gain_night_threshold": 8000,
     "total_gain_day_threshold": 600,
-    "sample_interval_ms": 1000,
+    "sample_interval_ms": 5000,
     "day_count_threshold": 5,
     "night_count_threshold": 8,
     "controls": {

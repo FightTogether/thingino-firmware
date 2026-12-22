@@ -13,8 +13,20 @@ SNAP_LOCK=/tmp/pc420-snapshot.lock
 # streamer. Skip snapshots by default and only push the calibrated fixed WB.
 # Set SNAPSHOT_ENABLE=1 here (or in CONF) to restore the old behavior.
 : "${SNAPSHOT_ENABLE:=0}"
+# PC420 r27: with isp_bypass=false + Open TX-ISP, the ISP 3A loop owns white
+# balance. The fixed 85/108 gains were calibrated under isp_bypass=true, and
+# this 300s prudyntctl runtime push is the last periodic control-plane load
+# left on the board. Disable it by default; set WB_FIX_ENABLE=1 in
+# /etc/pc420-wb.conf to restore.
+: "${WB_FIX_ENABLE:=0}"
 LOG=/run/thingino/pc420-wb.log
 mkdir -p /run/thingino
+
+[ -f "$CONF" ] && . "$CONF"
+if [ "$WB_FIX_ENABLE" != 1 ]; then
+    echo "$(date "+%F %T") WB fix disabled (WB_FIX_ENABLE=0)" >> "$LOG"
+    exit 0
+fi
 
 apply() {
     timeout 8 prudyntctl runtime "{\"image\":{\"core_wb_mode\":1,\"wb_rgain\":$WB_R,\"wb_bgain\":$WB_B}}" >/dev/null 2>&1

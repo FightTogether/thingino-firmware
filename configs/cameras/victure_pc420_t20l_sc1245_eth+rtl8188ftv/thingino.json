@@ -9,6 +9,6 @@
   },
   "watchdog": {
     "disable": false,
-    "timeout": 120
+    "timeout": 300
   }
 }

@@ -205,10 +205,12 @@ fi
 # PC420: the 64MB T20L has only ~34MB for Linux once the vendor ISP keeps its
 # full rmem+ispmem carve-out. Free RAM (avoid the prudynt OOM) by disabling
 # services this board never uses: it has no Ethernet, and ONVIF / the cloud
-# agent are not needed for local WebUI + RTSP. Rename to .disabled + drop the
-# exec bit so init never launches them; mv them back to restore.
+# agent are not needed for local WebUI + RTSP. r27 also trims the 5s
+# shell+curl heartbeat aggregator, mDNS responder and cron (no jobs), which
+# were periodic CPU/RAM load on an already tight box. Rename to .disabled +
+# drop the exec bit so init never launches them; mv them back to restore.
 if [ "${CAMERA:-}" = "victure_pc420_t20l_sc1245_eth+rtl8188ftv" ]; then
-	for s in S40wired-gateway S41ifplugd S42wireguard S96onvif_discovery S97onvif_notify S95agent; do
+	for s in S40wired-gateway S41ifplugd S42wireguard S96onvif_discovery S97onvif_notify S95agent S99heartbeat S50mdnsd S50crond; do
 		if [ -f "${TARGET_DIR}/etc/init.d/${s}" ]; then
 			mv "${TARGET_DIR}/etc/init.d/${s}" "${TARGET_DIR}/etc/init.d/${s}.disabled"
 			chmod 0644 "${TARGET_DIR}/etc/init.d/${s}.disabled"

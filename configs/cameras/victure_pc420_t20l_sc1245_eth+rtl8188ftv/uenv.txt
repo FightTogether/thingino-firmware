@@ -5,10 +5,11 @@ gpio_default=18O 50o 52i 59i 63o 75o 78O 79o 80o 81o
 # env var overrides the compiled value at runtime; 5s gives a usable window
 # for TTL recovery without a CH341A programmer. Camera-specific on purpose.
 bootdelay=5
-# r23: keep the hardware watchdog as a recovery net, but with a generous 120s
-# timeout so the slow T20L boot (WiFi + NTP + init) no longer trips it. The
-# earlier ~60s hard-resets were the OOM killing the watchdog feeder; fixing
-# memory (smaller rmem/ispmem) removes the real cause, and 120s recovers a
-# genuine hang instead of leaving the box frozen (as watchdog_enabled=false did).
+# r23: keep the hardware watchdog as a recovery net, but with a generous
+# timeout so the slow T20L boot (WiFi + NTP + init + Open TX-ISP 3A) no longer
+# trips it and a genuine hang reboots instead of freezing forever.
+# r27: 120 -> 300s. r26 showed that a transient stall during ISP startup
+# still hit the 120s hardware reset (CPU0 RESET ERROR). 300s gives the box
+# room to recover on its own while remaining a real hang-recovery net.
 watchdog_enabled=true
-watchdog_timeout=120
+watchdog_timeout=300
