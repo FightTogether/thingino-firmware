@@ -20,6 +20,6 @@
     }
   },
   "image": {
-    "isp_bypass": false
+    "isp_bypass": true
   }
 }
