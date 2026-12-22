@@ -1,4 +1,7 @@
 {
+  "audio": {
+    "spk_enabled": false
+  },
   "daynight": {
     "enabled": true,
     "schedule": {
@@ -20,6 +23,9 @@
     }
   },
   "image": {
-    "isp_bypass": true
+    "isp_bypass": true,
+    "core_wb_mode": 1,
+    "wb_rgain": 85,
+    "wb_bgain": 108
   }
 }
