@@ -119,6 +119,22 @@ start() {
 	fi
 
 	log -c 15 "Starting Prudynt"
+	# T20L cold-boot settle: S31 runs before wireless (S36/S38) while the ISP
+	# and audio subsystems are still initializing. Starting prudynt around 18s
+	# after power-on deterministically SIGSEGVs in libstdc++ (invalid read from
+	# 7f7fc000) and leaves no RTSP stream. Wait out that early boot window on
+	# cold boot; manual restarts are unaffected.
+	if [ -r /proc/uptime ]; then
+		boot_sec=$(cut -d. -f1 /proc/uptime)
+		case "$boot_sec" in
+			''|*[!0-9]*) boot_sec=0 ;;
+		esac
+		if [ "$boot_sec" -lt 45 ]; then
+			delay=$((45 - boot_sec))
+			log -c 15 "Delaying Prudynt start by ${delay}s (cold-boot ISP settle)"
+			sleep "$delay"
+		fi
+	fi
 	migrate_legacy_config
 	# Seed the consolidated tmpfs config for consumers that read before
 	# prudynt rewrites it. A corrupt user layer is ignored by prudynt-config.
