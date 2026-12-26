@@ -27,5 +27,11 @@
     "core_wb_mode": 1,
     "wb_rgain": 85,
     "wb_bgain": 108
+  },
+  "rtsp": {
+    "est_bitrate": 1500
+  },
+  "stream0": {
+    "fps": 15
   }
 }
