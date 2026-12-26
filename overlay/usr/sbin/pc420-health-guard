@@ -1,32 +1,37 @@
 #!/bin/sh
-# PC420 control-plane health guard.
-# On this T20L (MemTotal ~29MB, MemFree ~1MB) the user-space can enter a
-# half-dead state where ICMP still answers but dropbear/uhttpd/prudynt stop
-# responding. The stock busybox watchdog keeps feeding /dev/watchdog in that
-# state, so the board never self-resets and needs a manual power cycle.
-# If prudynt is gone or its local HTTP control plane fails 3 consecutive
-# 30s probes, SIGKILL the watchdog daemon (no magic-close write) so the
-# already-armed hardware watchdog resets the board within its timeout.
+# PC420 control-plane health guard (v2: /proc only, no socket syscalls).
+# v1 used curl to 127.0.0.1:8080, which hangs together with the wedged socket
+# path, leaving the guard stuck while the stock watchdog keeps feeding.
+# v2 checks only /proc: prudynt pid, /proc/net/tcp established :554 client,
+# and global CPU jiffies progress. On 3 consecutive failures, SIGKILL the
+# watchdog feeder (no magic-close write) so the armed hardware watchdog
+# resets the board; reboot -f is the fallback after 310s.
 LOG=/run/thingino/pc420-health.log
-PROBE_INTERVAL=30
+INTERVAL=30
 FAIL_LIMIT=3
 mkdir -p /run/thingino
 FAIL=0
 while true; do
-    sleep "$PROBE_INTERVAL"
-    CODE=$(curl -s -m 4 -o /dev/null -w '%{http_code}' -u thingino:thingino http://127.0.0.1:8080/ 2>/dev/null)
-    ALIVE=$(pidof prudynt 2>/dev/null)
-    if [ -n "$ALIVE" ] && [ -n "$CODE" ] && [ "$CODE" != "000" ]; then
+    sleep "$INTERVAL"
+    PID=$(pidof prudynt 2>/dev/null | awk '{print $1}')
+    C1=$(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat 2>/dev/null)
+    ESTAB=$(timeout 3 awk '$4=="01" && $2 ~ /:022A$/ {n++} END{print n+0}' /proc/net/tcp 2>/dev/null)
+    sleep 5
+    C2=$(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat 2>/dev/null)
+    BAD=0
+    [ -n "$PID" ] || BAD=1
+    [ -n "$C1" ] && [ -n "$C2" ] && [ "$C2" -gt "$C1" ] || BAD=1
+    [ "${ESTAB:-0}" -gt 0 ] 2>/dev/null || BAD=1
+    if [ "$BAD" = 0 ]; then
         FAIL=0
     else
         FAIL=$((FAIL + 1))
-        echo "$(date '+%F %T') unhealthy http=${CODE:-none} prudynt=${ALIVE:-none} fail=$FAIL" >> "$LOG"
+        echo "$(date '+%F %T') proc-unhealthy pid=${PID:-none} estab=${ESTAB:-na} cpu=$C1->$C2 fail=$FAIL" >> "$LOG"
         if [ "$FAIL" -ge "$FAIL_LIMIT" ]; then
-            echo "$(date '+%F %T') TRIGGER: stopping watchdog feed, hardware reset expected" >> "$LOG"
+            echo "$(date '+%F %T') TRIGGER: kill watchdog feeder, hardware reset expected" >> "$LOG"
             for WPID in $(cat /var/run/watchdog.pid 2>/dev/null) $(pidof watchdog 2>/dev/null); do
                 kill -9 "$WPID" 2>/dev/null
             done
-            # Safety net in case the hardware watchdog was not armed.
             sleep 310
             reboot -f 2>/dev/null || true
             exit 0
