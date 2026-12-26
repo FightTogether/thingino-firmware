@@ -18,4 +18,8 @@ mkdir -p /run/thingino
 # PC420: manual WB self-heal daemon (r27: no-op unless WB_FIX_ENABLE=1).
 /usr/sbin/pc420-wb-fix >/dev/null 2>&1 &
 
+# PC420: control-plane health guard. If prudynt's local HTTP fails 3x30s,
+# SIGKILL the watchdog feeder so the armed hardware watchdog self-resets.
+start-stop-daemon -b -S -m -p /run/thingino/pc420-health.pid -x /bin/sh -- /usr/sbin/pc420-health-guard >/dev/null 2>&1
+
 exit 0

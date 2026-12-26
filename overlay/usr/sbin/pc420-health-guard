@@ -1,0 +1,35 @@
+#!/bin/sh
+# PC420 control-plane health guard.
+# On this T20L (MemTotal ~29MB, MemFree ~1MB) the user-space can enter a
+# half-dead state where ICMP still answers but dropbear/uhttpd/prudynt stop
+# responding. The stock busybox watchdog keeps feeding /dev/watchdog in that
+# state, so the board never self-resets and needs a manual power cycle.
+# If prudynt is gone or its local HTTP control plane fails 3 consecutive
+# 30s probes, SIGKILL the watchdog daemon (no magic-close write) so the
+# already-armed hardware watchdog resets the board within its timeout.
+LOG=/run/thingino/pc420-health.log
+PROBE_INTERVAL=30
+FAIL_LIMIT=3
+mkdir -p /run/thingino
+FAIL=0
+while true; do
+    sleep "$PROBE_INTERVAL"
+    CODE=$(curl -s -m 4 -o /dev/null -w '%{http_code}' -u thingino:thingino http://127.0.0.1:8080/ 2>/dev/null)
+    ALIVE=$(pidof prudynt 2>/dev/null)
+    if [ -n "$ALIVE" ] && [ -n "$CODE" ] && [ "$CODE" != "000" ]; then
+        FAIL=0
+    else
+        FAIL=$((FAIL + 1))
+        echo "$(date '+%F %T') unhealthy http=${CODE:-none} prudynt=${ALIVE:-none} fail=$FAIL" >> "$LOG"
+        if [ "$FAIL" -ge "$FAIL_LIMIT" ]; then
+            echo "$(date '+%F %T') TRIGGER: stopping watchdog feed, hardware reset expected" >> "$LOG"
+            for WPID in $(cat /var/run/watchdog.pid 2>/dev/null) $(pidof watchdog 2>/dev/null); do
+                kill -9 "$WPID" 2>/dev/null
+            done
+            # Safety net in case the hardware watchdog was not armed.
+            sleep 310
+            reboot -f 2>/dev/null || true
+            exit 0
+        fi
+    fi
+done
