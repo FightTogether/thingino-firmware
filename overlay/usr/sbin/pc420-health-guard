@@ -21,7 +21,11 @@ while true; do
     BAD=0
     [ -n "$PID" ] || BAD=1
     [ -n "$C1" ] && [ -n "$C2" ] && [ "$C2" -gt "$C1" ] || BAD=1
-    [ "${ESTAB:-0}" -gt 0 ] 2>/dev/null || BAD=1
+    # Only require that /proc/net/tcp was readable; 0 established :554 is
+    # normal during a prudynt restart and must not trigger a false reboot.
+    case "$ESTAB" in
+        ''|*[!0-9]*) BAD=1 ;;
+    esac
     if [ "$BAD" = 0 ]; then
         FAIL=0
     else
