@@ -1,6 +1,0 @@
-{
-  "rtsp": {
-    "send_buffer_size": 65536,
-    "out_buffer_size": 131072
-  }
-}
