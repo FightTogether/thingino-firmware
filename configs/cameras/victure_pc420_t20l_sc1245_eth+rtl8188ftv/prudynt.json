@@ -32,6 +32,7 @@
     "est_bitrate": 1500
   },
   "stream0": {
-    "fps": 15
+    "fps": 15,
+    "bitrate": 1500
   }
 }
