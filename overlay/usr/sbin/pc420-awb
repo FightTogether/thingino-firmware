@@ -58,26 +58,26 @@ jfail() { echo "{\"ok\":false,\"err\":\"$1\"}"; log "FAIL $1"; exit 1; }
 # control socket at the same time during startup. BusyBox flock needs an fd,
 # not `flock FILE -c CMD`.
 snap() {
-	local i try rc
+	local rc i
 	exec 8>"$SNAP_LOCK"
 	flock 8 || return 1
+	# r32: `prudyntctl snapshot` works again and returns a bare JPEG (FFD8),
+	# which is exactly what awb_stats needs. The MJPEG/multipart path is NOT
+	# usable: awb_stats reports "no SOI" on a multipart stream. The idle JPEG
+	# cache can briefly be empty ("ERR no_image", 13 bytes), so retry a few
+	# times with a short gap instead of failing the whole round. One frame per
+	# round keeps the load on this ~1MB-free T20L as low as possible.
 	rc=1
-	for try in 1 2; do
-		for i in 1 2; do
-			if ! timeout 10 prudyntctl snapshot -c 0 -q 70 > "$SNAP" 2>/dev/null; then
-				rc=1
-				break 2
-			fi
-			[ "$i" = 1 ] && sleep "$SNAP_WAIT"
-		done
-		if [ "$(wc -c < "$SNAP")" -gt 10000 ]; then
-			rc=0
-			break
+	i=0
+	while [ "$i" -lt 3 ]; do
+		if timeout 8 prudyntctl snapshot -c 0 -q 70 > "$SNAP" 2>/dev/null; then
+			if [ "$(wc -c < "$SNAP")" -gt 10000 ]; then rc=0; break; fi
 		fi
-		sleep 5
+		i=$((i+1))
+		[ "$i" -lt 3 ] && sleep 3
 	done
 	flock -u 8 2>/dev/null
-	return $rc
+	return "$rc"
 }
 
 clamp() {
@@ -111,6 +111,17 @@ cmd_round() {
 	local dry="$1"
 	lock_begin
 	load_conf
+	# Day/night and white balance must be decoupled: under IR night vision the
+	# image is near-greyscale, so any channel-ratio reading is meaningless and
+	# pushing gains would only fight the IRCUT switch. daynightd v2 keeps the
+	# current mode in field 4 of daynight_value; skip this round (and the
+	# snapshot) entirely when in night mode.
+	local dn_mode
+	dn_mode=$(awk '{print $4}' /run/thingino/daynight_value 2>/dev/null)
+	if [ "$dn_mode" = "night" ]; then
+		echo '{"action":"skip","reason":"night mode"}'
+		return 0
+	fi
 	local f; f=$(get_file "") || jfail "snapshot failed"
 	local st; st=$("$STATS_BIN" "$f") || jfail "awb_stats failed"
 	local rg bg mag med maskpx
