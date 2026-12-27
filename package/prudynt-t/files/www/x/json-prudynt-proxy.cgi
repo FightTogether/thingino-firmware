@@ -69,7 +69,10 @@ BODY_OUT=$(mktemp /tmp/prudynt-proxy-out.XXXXXX) || {
 	send_error '500 Internal Server Error' 'Unable to create temporary response file.'
 }
 
-set -- -sS -D "$HEADERS_FILE" -o "$BODY_OUT" -X "${REQUEST_METHOD:-GET}"
+# Hard-bound the upstream curl: when prudynt's HTTP socket wedges, an unbounded
+# curl per CGI request piles up shell processes and tmpfs files and can wedge
+# the whole userland on PC420 (~1MB free RAM).
+set -- -sS -m 8 --connect-timeout 3 -D "$HEADERS_FILE" -o "$BODY_OUT" -X "${REQUEST_METHOD:-GET}"
 [ -n "$CONTENT_TYPE" ] && set -- "$@" -H "Content-Type:$CONTENT_TYPE"
 [ -n "$HTTP_ACCEPT" ] && set -- "$@" -H "Accept:$HTTP_ACCEPT"
 [ -n "$HTTP_X_API_KEY" ] && set -- "$@" -H "X-API-Key:$HTTP_X_API_KEY"

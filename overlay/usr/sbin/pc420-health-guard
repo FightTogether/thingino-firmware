@@ -1,14 +1,19 @@
 #!/bin/sh
-# PC420 control-plane health guard (v2: /proc only, no socket syscalls).
+# PC420 control-plane health guard (v3: /proc only, no socket syscalls).
 # v1 used curl to 127.0.0.1:8080, which hangs together with the wedged socket
 # path, leaving the guard stuck while the stock watchdog keeps feeding.
-# v2 checks only /proc: prudynt pid, /proc/net/tcp established :554 client,
-# and global CPU jiffies progress. On 3 consecutive failures, SIGKILL the
-# watchdog feeder (no magic-close write) so the armed hardware watchdog
-# resets the board; reboot -f is the fallback after 310s.
+# v2 checked only /proc: prudynt pid, /proc/net/tcp established :554 client,
+# and global CPU jiffies progress. That missed userland half-hangs: the kernel
+# keeps scheduling (jiffies advance, /proc/net/tcp stays readable) while SSH
+# and HTTP banner exchanges time out and D-state processes pile up (load 14+).
+# v3 adds the 1-minute load average as a pure /proc half-hang detector.
+# On 3 consecutive failures, SIGKILL the watchdog feeder (no magic-close write)
+# so the armed hardware watchdog resets the board; reboot -f is fallback after
+# 310s.
 LOG=/run/thingino/pc420-health.log
 INTERVAL=30
 FAIL_LIMIT=3
+LOAD_LIMIT=6
 mkdir -p /run/thingino
 FAIL=0
 while true; do
@@ -16,6 +21,7 @@ while true; do
     PID=$(pidof prudynt 2>/dev/null | awk '{print $1}')
     C1=$(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat 2>/dev/null)
     ESTAB=$(timeout 3 awk '$4=="01" && $2 ~ /:022A$/ {n++} END{print n+0}' /proc/net/tcp 2>/dev/null)
+    LOAD1=$(awk '{print $1}' /proc/loadavg 2>/dev/null)
     sleep 5
     C2=$(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat 2>/dev/null)
     BAD=0
@@ -26,11 +32,24 @@ while true; do
     case "$ESTAB" in
         ''|*[!0-9]*) BAD=1 ;;
     esac
+    # Integer part of 1-minute load: normal is 0.3-1.3; D-state pileups hit 14+.
+    case "$LOAD1" in
+        ''|*[!0-9.]*) BAD=1 ;;
+        *)
+            L1=${LOAD1%%.*}
+            case "$L1" in
+                ''|*[!0-9]*) BAD=1 ;;
+                *)
+                    [ "$L1" -lt "$LOAD_LIMIT" ] || BAD=1
+                    ;;
+            esac
+            ;;
+    esac
     if [ "$BAD" = 0 ]; then
         FAIL=0
     else
         FAIL=$((FAIL + 1))
-        echo "$(date '+%F %T') proc-unhealthy pid=${PID:-none} estab=${ESTAB:-na} cpu=$C1->$C2 fail=$FAIL" >> "$LOG"
+        echo "$(date '+%F %T') proc-unhealthy pid=${PID:-none} estab=${ESTAB:-na} load=$LOAD1 cpu=$C1->$C2 fail=$FAIL" >> "$LOG"
         if [ "$FAIL" -ge "$FAIL_LIMIT" ]; then
             echo "$(date '+%F %T') TRIGGER: kill watchdog feeder, hardware reset expected" >> "$LOG"
             for WPID in $(cat /var/run/watchdog.pid 2>/dev/null) $(pidof watchdog 2>/dev/null); do
