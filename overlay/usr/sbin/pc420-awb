@@ -37,7 +37,10 @@ LOG=/run/thingino/pc420-awb.log
 # defaults, overridable by CONF_AWB
 GAIN_MIN=60
 GAIN_MAX=170
-STEP_CAP=40	# per-mille max change per round (+-4%)
+STEP_CAP=20	# per-mille max change per round (+-2%) for fine tracking
+STEP_CAP_FAST=60	# per-mille cap when the frame is far off neutral
+FAST_MAGENTA=100	# per-mille magenta that triggers the fast cap
+FAST_ERR=100	# per-mille |1000-rg| / |1000-bg| that triggers the fast cap
 DEADBAND=25	# per-mille, skip if |1000-rg| and |1000-bg| both < this
 MAG_BAND=15	# per-mille, |magenta| below this is considered neutral
 MEDSAT_MIN=4	# median sat (max-min) below this = night/IR, skip
@@ -132,10 +135,18 @@ cmd_round() {
 	[ "$maskpx" -ge "$MASK_MIN_PX" ] || { echo "{\"action\":\"skip\",\"reason\":\"mask too small\",\"stats\":$st}"; return 0; }
 	[ "$med" -ge "$MEDSAT_MIN" ] || { echo "{\"action\":\"skip\",\"reason\":\"night or low sat\",\"stats\":$st}"; return 0; }
 
-	# per-mille corrections, capped
-	local dr db
-	dr=$(clamp $((1000 - rg)) "-$STEP_CAP" "$STEP_CAP")
-	db=$(clamp $((1000 - bg)) "-$STEP_CAP" "$STEP_CAP")
+	# per-mille corrections: fine cap near neutral, fast cap on a big step
+	# (e.g. lights switched / day-night transition) so drift is caught quickly
+	# without oscillating once close to neutral.
+	local dr db cap
+	cap="$STEP_CAP"
+	if [ $((mag < 0 ? -mag : mag)) -ge "$FAST_MAGENTA" ] || \
+	   [ $((1000 - rg < 0 ? rg - 1000 : 1000 - rg)) -ge "$FAST_ERR" ] || \
+	   [ $((1000 - bg < 0 ? bg - 1000 : 1000 - bg)) -ge "$FAST_ERR" ]; then
+		cap="$STEP_CAP_FAST"
+	fi
+	dr=$(clamp $((1000 - rg)) "-$cap" "$cap")
+	db=$(clamp $((1000 - bg)) "-$cap" "$cap")
 
 	local nr nb
 	nr=$((WB_R * (1000 + dr) / 1000))
@@ -183,11 +194,31 @@ cmd_status() {
 }
 
 cmd_daemon() {
+	local last_mode="" now next_run="" mode
 	while :; do
 		[ -f "$CONF_AWB" ] && . "$CONF_AWB"
-		cmd_round "" || log "round failed"
-		lock_end
-		sleep "$INTERVAL"
+		mode=$(awk '{print $4}' /run/thingino/daynight_value 2>/dev/null)
+		if [ "$mode" = "night" ]; then
+			last_mode="night"
+		else
+			# Night -> day transition: IRCUT just switched back and the scene
+			# colour changed abruptly, so the previous WB gains are stale.
+			# Recalibrate immediately instead of waiting up to INTERVAL.
+			if [ "$last_mode" = "night" ]; then
+				log "night->day transition, immediate round"
+				cmd_round "" || log "round failed"
+				lock_end
+				next_run=$(($(date +%s) + INTERVAL))
+			fi
+			last_mode="day"
+			now=$(date +%s)
+			if [ -z "$next_run" ] || [ "$now" -ge "$next_run" ]; then
+				cmd_round "" || log "round failed"
+				lock_end
+				next_run=$(($(date +%s) + INTERVAL))
+			fi
+		fi
+		sleep 10
 	done
 }
 
